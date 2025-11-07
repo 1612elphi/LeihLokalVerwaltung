@@ -3,22 +3,22 @@
   import SearchFilterBar from "./SearchFilterBar.svelte";
   import Pagination from "./Pagination.svelte";
   import Table from "../Table/Table.svelte";
-  import Database from "../../database/ENV_DATABASE";
   import PopupFormular from "./PopupFormular/PopupFormular.svelte";
   import { afterUpdate, onDestroy } from "svelte";
   import Logger from "js-logger";
 
   export let columns = [];
   export let filters = {};
-  export let docType = "";
-  export let inputs = [];
+  export const docType = "";
+  export let inputs = {};
   export let onData = null; // optional async callback function
+  export let adapter = null;
   let columnsToDisplay = [];
   $: columnsToDisplay = columns.filter((column) => !column.hideInTable);
+  $: useRestApi = !!adapter;
+  $: isEditable = inputs && Object.keys(inputs).length;
 
   const rowHeight = 40;
-  const maxRowsThatMightFitOnPage = () =>
-    Math.floor((window.innerHeight - 230) / rowHeight);
   let popupIsOpen = false;
   let refreshWhenPopupCloses = false;
   const onPopupClosed = () => {
@@ -29,31 +29,44 @@
   const refresh = () => {
     if (!popupIsOpen) {
       refreshWhenPopupCloses = false;
-      tableData = Database.query(
-        {
-          filters: activeFilters.map(
-            (filterName) => filters.filters[filterName],
-          ),
-          columns,
-          searchTerm,
+
+      let dataQuery;
+
+      if (useRestApi) {
+        adapter.registerOnUpdate(refresh); // TODO: only update changed items instead of full refresh
+
+        const mergedFilters = activeFilters.map(
+          (filterName) => filters.filters[filterName],
+        );
+
+        dataQuery = adapter.query({
           currentPage,
           rowsPerPage,
           sortBy: sort,
           sortReverse,
-          docType,
-        },
+          searchTerm,
+          filters: mergedFilters,
+        });
+      } else {
+        throw new Error(
+          "Only REST API mode is supported at this point, CouchDB has been dropped...",
+        );
+      }
 
-        // query again if a doc was created / deleted / updated
-        refresh,
-      )
+      tableData = dataQuery
         .then((data) => {
           searchInputRef?.focusSearchInput();
-          numberOfPagesPromise = data.count.then((count) => {
-            const rowsOnLastPage = count % rowsPerPage;
-            let numberOfPages = (count - rowsOnLastPage) / rowsPerPage;
-            if (rowsOnLastPage > 0) numberOfPages += 1;
-            return numberOfPages;
-          });
+
+          if (data.hasOwnProperty("totalPages")) {
+            numberOfPagesPromise = Promise.resolve(data.totalPages);
+          } else {
+            numberOfPagesPromise = data.count.then((count) => {
+              const rowsOnLastPage = count % rowsPerPage;
+              let numberOfPages = (count - rowsOnLastPage) / rowsPerPage;
+              if (rowsOnLastPage > 0) numberOfPages += 1;
+              return numberOfPages;
+            });
+          }
 
           return data.docs;
         })
@@ -102,8 +115,8 @@
     rowsPerPage,
     refresh();
   $: indicateSort = columnsToDisplay.map((col) => {
-    if (col.key === sortByColKey) {
-      return sortReverse ? "up" : "down";
+    if ((col.sortKey || col.key) === sortByColKey) {
+      return sortReverse ? "down" : "up";
     } else {
       return "";
     }
@@ -136,7 +149,7 @@
   });
 
   onDestroy(() => {
-    Database.cancelListenerForDocType(docType);
+    adapter.unregisterOnUpdate();
   });
 
   const shouldBeSortedByInitially = (col) => "initialSort" in col;
@@ -145,7 +158,9 @@
     sortByColKey = columns.find(shouldBeSortedByInitially)
       ? columns.find(shouldBeSortedByInitially).key
       : sortByColKey;
-    const col = columns.find((col) => col.key === sortByColKey);
+    const col = columns.find(
+      (col) => (col.sortKey || col.key) === sortByColKey,
+    );
     sort = col.sort ? col.sort : [sortByColKey];
   };
 
@@ -182,21 +197,20 @@
   {rowHeight}
   columns={columnsToDisplay}
   loadData={tableData}
-  cellBackgroundColorsFunction={(customer) =>
-    Promise.all(
-      columnsToDisplay.map((column) => column.backgroundColor(customer)),
-    )}
+  cellBackgroundColorsFunction={(e) =>
+    Promise.all(columnsToDisplay.map((column) => column.backgroundColor(e)))}
   {indicateSort}
   onLoadDataErrorText={(error) => {
-    if (error.status === 401) {
+    if (error?.status === 401) {
       return "Benutzername oder Passwort für die Datenbank ist nicht korrekt. Bitte in den Einstellungen (Zahnrad rechts oben) überprüfen.";
     } else {
       return `Keine Verbindung zur Datenbank. <br />${
-        error.hasOwnProperty("message") ? error.message : ""
+        error?.hasOwnProperty("message") ? error.message : ""
       }`;
     }
   }}
   on:rowClicked={(event) => {
+    if (!isEditable) return;
     popupIsOpen = true;
     popupFormular.show(
       {
@@ -208,25 +222,30 @@
     );
   }}
   on:colHeaderClicked={(event) => {
-    if (sortByColKey == event.detail.key) sortReverse = !sortReverse;
+    const eventSortKey = event.detail.sortKey || event.detail.key;
+    if (sortByColKey == eventSortKey) sortReverse = !sortReverse;
     else sortReverse = false;
-    sortByColKey = event.detail.key;
-    const col = columnsToDisplay.find((col) => col.key === sortByColKey);
+    sortByColKey = eventSortKey;
+    const col = columnsToDisplay.find(
+      (col) => (col.sortKey || col.key) === sortByColKey,
+    );
     sort = col.sort ?? [sortByColKey];
   }}
 />
 
 <Pagination {numberOfPagesPromise} bind:currentPage />
 
-<AddNewDocButton
-  on:click={() => {
-    popupIsOpen = true;
-    popupFormular.show(
-      {
-        createNew: true,
-        config: inputs,
-      },
-      onPopupClosed,
-    );
-  }}
-/>
+{#if isEditable}
+  <AddNewDocButton
+    on:click={() => {
+      popupIsOpen = true;
+      popupFormular.show(
+        {
+          createNew: true,
+          config: inputs,
+        },
+        onPopupClosed,
+      );
+    }}
+  />
+{/if}

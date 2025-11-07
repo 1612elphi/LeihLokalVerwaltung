@@ -13,6 +13,14 @@ import rentalInputs from "./rental/inputs";
 import rentalFilters from "./rental/filters";
 import rentalDataHooks from "./rental/dataHooks";
 
+import reservationColumns from "./reservations/columns";
+import reservationInputs from "./reservations/inputs";
+import reservationFilters from "./reservations/filters";
+import * as reservationAdapter from "./reservations/adapter";
+import * as itemAdapter from "./item/adapter";
+import * as customerAdapter from "./customer/adapter";
+import * as rentalAdapter from "./rental/adapter";
+
 export default [
   {
     route: "/customers",
@@ -21,6 +29,7 @@ export default [
     filters: customerFilters,
     docType: "customer",
     title: "Nutzer:innen",
+    adapter: customerAdapter,
     onData: customerDataHooks.onDataLoaded,
   },
   {
@@ -30,6 +39,7 @@ export default [
     filters: itemFilters,
     docType: "item",
     title: "Gegenstände",
+    adapter: itemAdapter,
     onData: itemDataHooks.onDataLoaded,
   },
   {
@@ -39,6 +49,15 @@ export default [
     filters: rentalFilters,
     docType: "rental",
     title: "Leihvorgänge",
+    adapter: rentalAdapter,
     onData: rentalDataHooks.onDataLoaded,
   },
+  {
+    route: "/reservations",
+    columns: reservationColumns,
+    inputs: reservationInputs,
+    filters: reservationFilters,
+    title: "Reservierungen",
+    adapter: reservationAdapter,
+  }
 ];

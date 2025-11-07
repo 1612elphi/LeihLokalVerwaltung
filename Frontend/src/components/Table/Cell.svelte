@@ -1,6 +1,7 @@
 <script>
   export let backgroundColor = "white";
   export let isImage = false;
+  export let safeHtml = false;
   export let valueFunction = async () => "";
   export let rowHeight = 40;
 
@@ -40,11 +41,15 @@
   {#await valueFunction() then value}
     {#if isImage}
       {#if value && value !== ""}
-        <img src={value} alt="item" />
+        <img src={value} alt="item" class="cell-image" />
       {/if}
     {:else}
       <div class="cell" style={`max-height: ${rowHeight}px;`}>
-        {value}
+        {#if safeHtml}
+          {@html value}
+        {:else}
+          {value}
+        {/if}
       </div>
     {/if}
   {/await}
@@ -67,6 +72,7 @@
     left: 25vw;
     top: 25vh;
     z-index: 1;
+    aspect-ratio: auto;
   }
 
   td {
@@ -74,5 +80,9 @@
     padding: 0px;
     padding-left: 2px;
     padding-right: 2px;
+  }
+
+  .cell-image {
+    aspect-ratio: 1 / 1;
   }
 </style>

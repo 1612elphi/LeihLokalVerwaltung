@@ -1,28 +1,22 @@
 import TextInput from "../../components/Input/TextInput.svelte";
 import AutocompleteInput from "../../components/Input/AutocompleteInput.svelte";
 import DateInput from "../../components/Input/DateInput.svelte";
-import Checkbox from "../../components/Input/Checkbox.svelte";
-import Database from "../../database/ENV_DATABASE";
 import onSave from "./onSave";
-import { onReturnAndSave } from "./onSave";
 import onDelete from "./onDelete";
 import {
   customerColorToDescription,
   itemColorToDescription,
 } from "../../components/Input/ColorDefs";
+import { millisAtStartOfToday } from "../../utils/utils";
 import { recentEmployeesStore } from "../../utils/stores";
 import initialValues from "./initialValues";
 import { notifier } from "@beyonk/svelte-notifications";
 import { get } from "svelte/store";
-import {
-  customerIdStartsWithSelector,
-  itemIdStartsWithAndNotDeletedSelector,
-  customerAttributeStartsWithIgnoreCaseSelector,
-  itemAttributeStartsWithIgnoreCaseAndNotDeletedSelector,
-  activeRentalsForCustomerSelector,
-  customerById,
-  itemById,
-} from "../selectors";
+import * as itemAdapter from "../item/adapter";
+import * as customerAdapter from "../customer/adapter";
+import { getApiClient } from "../../utils/api";
+
+const apiClient = getApiClient()
 
 /**
  * Whether the toggle for updateStatusOnWebsite is hidden.
@@ -63,9 +57,9 @@ function suggestReceivingEmployee(context) {
 }
 
 const updateItemOfRental = (context, item) => {
-  if (context.doc.item_id !== item.id) {
+  if (context.doc.item_id !== item.iid) {
     context.updateDoc({
-      item_id: item.id,
+      item_id: item.iid,
       item_name: item.name,
       deposit: item.deposit,
     });
@@ -77,9 +71,9 @@ const updateItemOfRental = (context, item) => {
 const updateCustomerOfRental = (context, customer) => {
   context.updateDoc({
     customer_name: customer.lastname,
-    customer_id: customer.id,
+    customer_id: customer.iid,
   });
-  showNotificationsForCustomer(customer.id);
+  showNotificationsForCustomer(customer);
 };
 
 const showNotificationsForItem = async (item) => {
@@ -96,20 +90,20 @@ const showNotificationsForItem = async (item) => {
   var status = statusMapping[item.status];
   if (["outofstock", "reserved", "onbackorder", "lost", "repairing", "forsale"].includes(item.status)) {
     notifier.danger(
-      `${item.name} (${item.id}) ist nicht verfügbar, hat Status: ${status}`,
+      `${item.name} (${item.iid}) ist nicht verfügbar, hat Status: ${status}`,
       10000
     );
   } else if (item.status == "undefined") {
     notifier.warning(
-      `Fehler beim Statuscheck, ${item.name} (${item.id}) hat Status: ${status}`,
+      `Fehler beim Statuscheck, ${item.name} (${item.iid}) hat Status: ${status}`,
       10000
     );
   }
   // show notification it item is highlighted in a color
-  if (item.highlight && item.highlight !== "") {
-    const colorDescription = itemColorToDescription(item.highlight);
+  if (item.highlight_color && item.highlight_color !== "") {
+    const colorDescription = itemColorToDescription(item.highlight_color);
     notifier.info(
-      `${item.name} (${item.id}) wurde farblich markiert: ${colorDescription}`,
+      `${item.name} (${item.iid}) wurde farblich markiert: ${colorDescription}`,
       {
         persist: true,
       }
@@ -124,11 +118,11 @@ let sortItemByIdOrName = (itemA, itemB) => {
   }
   // if has id and id is numerical compare id
   if (
-    (itemA.id !== undefined) &
-    (itemB.id !== undefined) &
-    !(isNaN(itemA.id) | isNaN(itemB.id))
+    (itemA.iid !== undefined) &
+    (itemB.iid !== undefined) &
+    !(isNaN(itemA.iid) | isNaN(itemB.iid))
   ) {
-    return itemA.id - itemB.id;
+    return itemA.iid - itemB.iid;
   }
 
   // maybe itemA and itemB themselve are numerical?
@@ -140,62 +134,40 @@ let sortItemByIdOrName = (itemA, itemB) => {
   return 0;
 };
 
-const showNotificationsForCustomer = async (customerId) => {
-  Database.fetchAllDocsBySelector(
-    activeRentalsForCustomerSelector(customerId),
-    ["item_name"]
-  )
-    .then((results) => results.map((doc) => doc["item_name"]))
-    .then((activeRentals) => {
-      if (activeRentals.length > 0 && activeRentals.length < 3) {
+const showNotificationsForCustomer = async (customer) => {
+  apiClient.getActiveRentalsByCustomer(customer.id)
+    .then((result) => result.items.flatMap((r) => r.expand.items.map(i => i.name)))
+    .then((rentedItems) => {
+      if (rentedItems.length > 0 && rentedItems.length < 3) {
         notifier.warning(
-          `Nutzer:in hat schon diese Gegenstände ausgeliehen: ${activeRentals.join(
-            ", "
-          )}`,
+          `Nutzer:in hat schon diese Gegenstände ausgeliehen: ${rentedItems.join(", ")}`,
           6000
         );
-      } else if (activeRentals.length >= 3) {
+      } else if (rentedItems.length >= 3) {
         notifier.danger(
-          `Nutzer:in hat schon mehr als 2 Gegenstände ausgeliehen: ${activeRentals.join(
-            ", "
-          )}`,
+          `Nutzer:in hat schon mehr als 2 Gegenstände ausgeliehen: ${rentedItems.join(", ")}`,
           6000
         );
       }
     });
 
-  Database.fetchAllDocsBySelector(customerById(customerId), [
-    "remark",
-    "highlight",
-  ]).then((results) => {
-    if (
-      // first check if there is a remark
-      results.length > 0 &&
-      results[0]["remark"] &&
-      results[0]["remark"] !== ""
-    ) {
-      notifier.danger(results[0]["remark"], { persist: true });
-    }
-    if (
-      // then check if customer is highlighted
-      results.length > 0 &&
-      results[0]["highlight"] &&
-      results[0]["highlight"] !== ""
-    ) {
-      const colorDescription = customerColorToDescription(
-        results[0]["highlight"]
-      );
-      notifier.info(
-        "Diese/r Nutzer:in wurde farblich markiert: " + colorDescription,
-        { persist: true }
-      );
-    }
-  });
+  apiClient.getCustomerByIid(customer.iid)
+    .then((c) => {
+      if (c.remark && c.remark !== "") {  // first check if there is a remark
+        notifier.danger(c.remark, { persist: true });
+      }
+      if (c.highlight_color && c.highlight_color !== "") {  // then check if customer is highlighted
+        const colorDescription = customerColorToDescription(c.highlight_color);
+        notifier.info(
+          "Diese/r Nutzer:in wurde farblich markiert: " + colorDescription,
+          { persist: true }
+        );
+      }
+    });
 };
 
 export default {
-  title: (context) =>
-    `Leihvorgang ${context.createNew ? "anlegen" : "bearbeiten"}`,
+  title: (context) => `Leihvorgang ${context.createNew ? "anlegen" : "bearbeiten"}`,
   initialValues,
   onMount: (context) => () => {
     hideToggleUpdateItemStatus = false;
@@ -213,12 +185,9 @@ export default {
     context.contextVars.initialItemName = context.doc.item_name;
 
     if (context.doc.item_id) {
-      Database.fetchDocsBySelector(itemById(context.doc.item_id), [
-        "id",
-        "name",
-        "deposit",
-        "exists_more_than_once",
-      ]).then((items) => updateItemOfRental(context, items[0]));
+      apiClient.getItemByIid(context.doc.item_id).then(item => {
+        updateItemOfRental(context, item)
+      })
     }
   },
   footerButtons: (context) => [
@@ -234,21 +203,27 @@ export default {
       loadingText: "Leihvorgang wird gelöscht",
     },
     {
-      text: `Zurückgeben ${
-        suggestReceivingEmployee(context)
-          ? `\n(als ${suggestReceivingEmployee(context)})`
-          : ""
-      }`,
-      onClick: () =>
-        onReturnAndSave(context, suggestReceivingEmployee(context)),
+      text: `Zurückgeben ${suggestReceivingEmployee(context) ? `\n(als ${suggestReceivingEmployee(context)})` : ""}`,
+      onClick: async () => {
+        if (context.createNew) {
+          Logger.error("createNew is true if it should be false");
+          return; // just for safety
+        }
+
+        const doc = context.doc
+        doc.deposit_returned = doc.deposit_returned || doc.deposit
+        doc.receiving_employee = doc.receiving_employee || suggestReceivingEmployee(context)
+        doc.returned_on = doc.returned_on || millisAtStartOfToday()
+        await onSave(context.doc, context.closePopup, context.createNew, context.form, context.contextVars)
+      },
       color: "green",
-      hidden: context.createNew,
+      hidden: context.createNew || context.doc.returned_on,
       loadingText: "Leihvorgang wird abgeschlossen",
     },
 
     {
       text: "Speichern",
-      onClick: () => onSave(context),
+      onClick: async () => await onSave(context.doc, context.closePopup, context.createNew, context.form, context.contextVars),
       loadingText: "Leihvorgang wird gespeichert",
     },
   ],
@@ -259,34 +234,22 @@ export default {
       group: "Gegenstand",
       component: AutocompleteInput,
       nobind: true,
+      resolve: (doc) => doc.expand.items[0].iid,
       props: {
         required: true,
         localSorting: true,
         sortByMatchedKeywords: true,
         itemSortFunction: () => sortItemByIdOrName,
-        valueField: "id",
+        valueField: "iid",
         onlyNumbers: true,
-        searchFunction: (context) => (searchTerm) =>
-          Database.fetchDocsBySelector(
-            itemIdStartsWithAndNotDeletedSelector(searchTerm),
-            [
-              "id",
-              "name",
-              "deposit",
-              "exists_more_than_once",
-              "status",
-              "highlight",
-            ]
-          ),
-        suggestionFormat: (context) => (id, item_name) =>
-          `${String(id).padStart(4, "0")}: ${item_name}`,
+        searchFunction: (context) => (searchTerm) => itemAdapter.query({ searchTerm }).then(res => res.docs),
+        suggestionFormat: (context) => ({ iid, name }) => `${String(iid).padStart(4, "0")}: ${name}`,
         noResultsText: "Kein Gegenstand mit dieser Id",
         onSelected: (context) => (selectedItem) => {
           updateItemOfRental(context, selectedItem);
         },
       },
     },
-
     {
       id: "item_name",
       label: "Name",
@@ -295,37 +258,14 @@ export default {
       nobind: true,
       props: {
         valueField: "name",
-        searchFunction: (context) => (searchTerm) =>
-          Database.fetchDocsBySelector(
-            itemAttributeStartsWithIgnoreCaseAndNotDeletedSelector(
-              "name",
-              searchTerm
-            ),
-            ["id", "name", "deposit", "exists_more_than_once"]
-          ),
-        suggestionFormat: (context) => (id, item_name) =>
-          `${String(id).padStart(4, "0")}: ${item_name}`,
+        searchFunction: (context) => (searchTerm) => itemAdapter.query({ searchTerm }).then(res => res.docs),
+        suggestionFormat: (context) => ({ iid, name }) => `${String(iid).padStart(4, "0")}: ${name}`,
         noResultsText: "Kein Gegenstand mit diesem Name",
         onSelected: (context) => (selectedItem) => {
           updateItemOfRental(context, selectedItem);
         },
       },
     },
-    {
-      id: "update_status",
-      label: "Status aktualisieren",
-      group: "Gegenstand",
-      component: Checkbox,
-      nobind: true,
-      hidden: () => hideToggleUpdateItemStatus,
-      props: {
-        value: (context) => context.contextVars.updateItemStatus,
-        // onChange callback necessary because bind only works for doc attributes
-        onChange: (context) => (value) =>
-          (context.contextVars.updateItemStatus = value),
-      },
-    },
-
     {
       id: "rented_on",
       label: "Ausgeliehen am",
@@ -347,7 +287,7 @@ export default {
       },
     },
     {
-      id: "to_return_on",
+      id: "expected_on",
       label: "Zurückerwartet am",
       group: "Zeitraum",
       component: DateInput,
@@ -368,7 +308,6 @@ export default {
         container: (context) => context.container,
       },
     },
-
     {
       id: "customer_id",
       label: "Nr",
@@ -381,16 +320,10 @@ export default {
         sortByMatchedKeywords: true,
         itemSortFunction: () => sortItemByIdOrName,
         localFiltering: true,
-        valueField: "id",
+        valueField: "iid",
         onlyNumbers: true,
-        searchFunction: (context) => (searchTerm) =>
-          Database.fetchDocsBySelector(
-            customerIdStartsWithSelector(searchTerm),
-            ["id", "firstname", "lastname"],
-            ["id"]
-          ),
-        suggestionFormat: (context) => (id, firstname, lastname) =>
-          `${id}: ${firstname} ${lastname}`,
+        searchFunction: (context) => (searchTerm) => customerAdapter.query({ searchTerm }).then(res => res.docs),
+        suggestionFormat: (context) => ({ iid, firstname, lastname }) => `${iid}: ${firstname} ${lastname}`,
         noResultsText: "Kein/e Nutzer:in mit dieser Nummer",
         onSelected: (context) => (selectedCustomer) => {
           updateCustomerOfRental(context, selectedCustomer);
@@ -405,23 +338,14 @@ export default {
       nobind: true,
       props: {
         valueField: "lastname",
-        searchFunction: (context) => (searchTerm) =>
-          Database.fetchDocsBySelector(
-            customerAttributeStartsWithIgnoreCaseSelector(
-              "lastname",
-              searchTerm
-            ),
-            ["id", "firstname", "lastname"]
-          ),
-        suggestionFormat: (context) => (id, firstname, lastname) =>
-          `${id}: ${firstname} ${lastname}`,
+        searchFunction: (context) => (searchTerm) => customerAdapter.query({ searchTerm }).then(res => res.docs),
+        suggestionFormat: (context) => ({ iid, firstname, lastname }) => `${iid}: ${firstname} ${lastname}`,
         noResultsText: "Kein/e Nutzer:in mit diesem Name",
         onSelected: (context) => (selectedCustomer) => {
           updateCustomerOfRental(context, selectedCustomer);
         },
       },
     },
-
     {
       id: "deposit",
       label: "Pfand",
@@ -433,9 +357,8 @@ export default {
         onlyNumbers: true,
       },
     },
-
     {
-      id: "deposit_returned",
+      id: "deposit_back",
       label: "Pfand zurück",
       group: "Pfand",
       hidden: (context) => context.createNew,
@@ -447,7 +370,7 @@ export default {
     },
 
     {
-      id: "passing_out_employee",
+      id: "employee",
       label: "Ausgabe",
       group: "Mitarbeiter",
       component: TextInput,
@@ -457,7 +380,7 @@ export default {
       },
     },
     {
-      id: "receiving_employee",
+      id: "employee_back",
       label: "Rücknahme",
       group: "Mitarbeiter",
       hidden: (context) => context.createNew,

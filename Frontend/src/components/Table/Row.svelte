@@ -16,7 +16,9 @@
     if (!(col.key in item)) {
       return "";
     } else {
-      return col.display ? await col.display(item[col.key]) : item[col.key];
+      return col.display
+        ? await col.display(item[col.key], item)
+        : item[col.key];
     }
   };
 
@@ -27,7 +29,7 @@
       newCellBackgroundColors.push("");
     }
     cellBackgroundColors = newCellBackgroundColors.map((newColor) =>
-      newColor && newColor != "" ? newColor : defaultBackgroundColor
+      newColor && newColor != "" ? newColor : defaultBackgroundColor,
     );
   });
 </script>
@@ -35,8 +37,9 @@
 <tr on:click style={`height: ${rowHeight}px;`}>
   {#each columns as col, i}
     <Cell
-      {rowHeight}
+      rowHeight={col.minRowHeight ? col.minRowHeight(item[col.key]) : rowHeight}
       isImage={col.isImageUrl}
+      safeHtml={col.safeHtml}
       valueFunction={() => displayValue(col, item)}
       backgroundColor={cellBackgroundColors[i]}
     />

@@ -1,9 +1,8 @@
 <script>
   import { settingsStore } from "../../utils/settingsStore";
-  import Checkbox from "svelte-checkbox";
-  import Database from "../../database/ENV_DATABASE";
   import { notifier } from "@beyonk/svelte-notifications";
   import { onDestroy } from "svelte";
+  import { getApiClient } from "../../utils/api";
 
   let prevValue;
   let timer;
@@ -15,9 +14,9 @@
     }, 750);
   };
 
-  const onSettingsChanged = () => {
+  const onSettingsChanged = async () => {
     localStorage.removeItem("stats");
-    Database.connect();
+    await getApiClient(true).init();
     notifier.success("Einstellungen gespeichert!", 1500);
   };
 
@@ -35,125 +34,45 @@
   <div class="content">
     <div class="row">
       <div class="col-25">
-        <h2>Datenbank</h2>
+        <h2>Backend API</h2>
       </div>
     </div>
     <div class="row">
       <div class="col-25">
-        <label for="couchdbhost">Host</label>
+        <label for="apiUrl">Host</label>
       </div>
       <div class="col-75">
         <input
-          bind:value={$settingsStore.couchdbHost}
-          id="couchdbhost"
+          bind:value={$settingsStore.apiUrl}
+          id="apiUrl"
           type="text"
-          placeholder="127.0.0.1"
+          placeholder="/"
         />
       </div>
     </div>
     <div class="row">
       <div class="col-25">
-        <label for="couchdbhost">HTTPS</label>
-      </div>
-      <div class="col-75">
-        <Checkbox size="2rem" bind:checked={$settingsStore.couchdbHTTPS} />
-      </div>
-    </div>
-    <div class="row">
-      <div class="col-25">
-        <label for="couchdbport">Port</label>
+        <label for="apiUser">Benutzername</label>
       </div>
       <div class="col-75">
         <input
-          bind:value={$settingsStore.couchdbPort}
-          id="couchdbport"
+          bind:value={$settingsStore.apiUser}
+          id="apiUser"
           type="text"
-          placeholder="6984"
+          placeholder="user@example.rg"
         />
       </div>
     </div>
     <div class="row">
       <div class="col-25">
-        <label for="couchdbuser">Benutzername</label>
+        <label for="apiPassword">Passwort</label>
       </div>
       <div class="col-75">
         <input
-          bind:value={$settingsStore.couchdbUser}
-          id="couchdbuser"
-          type="text"
-          placeholder="Benutzername"
-        />
-      </div>
-    </div>
-    <div class="row">
-      <div class="col-25">
-        <label for="couchdbpassword">Passwort</label>
-      </div>
-      <div class="col-75">
-        <input
-          bind:value={$settingsStore.couchdbPassword}
-          id="couchdbpassword"
+          bind:value={$settingsStore.apiPassword}
+          id="apiPassword"
           type="password"
           placeholder="Passwort"
-        />
-      </div>
-    </div>
-    <div class="row">
-      <div class="col-25">
-        <label for="couchdbhost">Datenbank</label>
-      </div>
-      <div class="col-75">
-        <input
-          bind:value={$settingsStore.couchdbName}
-          id="couchdbname"
-          type="text"
-          placeholder="Datenbank Name"
-        />
-      </div>
-    </div>
-
-    <div class="row">
-      <div class="col-25">
-        <h2>WooCommerce</h2>
-      </div>
-    </div>
-
-    <div class="row">
-      <div class="col-25">
-        <label for="wcurl">URL</label>
-      </div>
-      <div class="col-75">
-        <input
-          bind:value={$settingsStore.wcUrl}
-          id="wcurl"
-          type="text"
-          placeholder="https://"
-        />
-      </div>
-    </div>
-    <div class="row">
-      <div class="col-25">
-        <label for="wckey">API Key</label>
-      </div>
-      <div class="col-75">
-        <input
-          bind:value={$settingsStore.wcKey}
-          id="wckey"
-          type="text"
-          placeholder="API Key"
-        />
-      </div>
-    </div>
-    <div class="row">
-      <div class="col-25">
-        <label for="wcsecret">Secret</label>
-      </div>
-      <div class="col-75">
-        <input
-          bind:value={$settingsStore.wcSecret}
-          id="wcsecret"
-          type="password"
-          placeholder="Secret"
         />
       </div>
     </div>
